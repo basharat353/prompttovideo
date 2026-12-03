@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PromptToVideo - AI Story Video Maker</title>
+<meta name="description" content="Prompt likho aur scenes, music aur subtitles wali story video banao.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23ffb224'/><path d='M12 9l12 7-12 7z' fill='%23111416'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@500&family=Outfit:wght@400;500;600;700&display=swap">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script>
+tailwind.config = { theme: { extend: {
+  colors: { ink: '#0e1113', panel: '#171b1e', raised: '#21272b', line: '#30383d', mute: '#9aa7ae', gold: '#ffb224', teal: '#2dd4bf' },
+  fontFamily: { sans: ['Outfit', 'system-ui', 'sans-serif'], urdu: ['"Noto Nastaliq Urdu"', 'serif'] }
+} } };
+</script>
+<style type="text/tailwindcss">
+  @layer components {
+    .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg bg-raised px-4 min-h-[44px] text-sm font-medium text-white transition-colors hover:bg-line disabled:opacity-40 disabled:pointer-events-none; }
+    .btn-gold { @apply bg-gold text-ink font-semibold hover:bg-amber-300; }
+    .field { @apply w-full rounded-lg border border-line bg-ink px-3 py-2.5 text-base text-white placeholder:text-mute; }
+    .lbl { @apply block text-sm text-mute mb-1; }
+    .dlg { @apply m-auto w-[calc(100%-1.5rem)] max-w-xl rounded-xl border border-line bg-panel p-5 text-white max-h-[88vh] overflow-y-auto; }
+  }
+</style>
+<style>
+  body { background: #0e1113; color: #fff; }
+  [hidden] { display: none !important; }
+  dialog::backdrop { background: rgba(0,0,0,.7); }
+  :focus-visible { outline: 2px solid #2dd4bf; outline-offset: 2px; }
+  input[type=range], input[type=checkbox], input[type=radio] { accent-color: #ffb224; }
+  /* Choti screen par bhi buttons timeline ke upar nazar aayein */
+  @media (min-width: 1024px) { #stage { max-width: max(400px, calc((100vh - 435px) * 16 / 9)); } #list { max-height: max(220px, calc(100vh - 435px)); } }
+  .foot { position: sticky; bottom: -1.25rem; margin: 1.25rem -1.25rem -1.25rem; padding: .75rem 1.25rem; background: #171b1e; border-top: 1px solid #30383d; }
+  #tlScroll { scrollbar-color: #30383d transparent; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body class="font-sans antialiased">
+
+<header class="border-b border-line">
+  <div class="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3">
+    <button id="homeBtn" class="flex items-center gap-2 text-left" aria-label="Home page">
+      <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#ffb224"/><path d="M12 9l12 7-12 7z" fill="#111416"/></svg>
+      <span class="leading-tight"><b class="block text-lg font-bold">PromptToVideo</b><span class="block text-xs text-mute">AI Story Video Maker</span></span>
+    </button>
+    <button id="resumeBtn" class="btn" hidden>Meri video kholo</button>
+    <button id="newBtn" class="btn" hidden>Nayi video</button>
+  </div>
+</header>
+
+<!-- HOME -->
+<main id="home" class="mx-auto max-w-3xl px-4 py-12 sm:py-20">
+  <p class="font-urdu text-xl leading-[2.4] text-gold" lang="ur" dir="rtl">کہانی آپ کی، ویڈیو ہماری</p>
+  <h1 class="mt-2 text-4xl font-bold leading-tight sm:text-6xl">Prompt Likho, 5 Minute Ki Video Banao</h1>
+  <p class="mt-4 text-lg text-mute">Apni story aik line mein likho. Scenes, images aur timeline khud ban jayenge, phir music aur voiceover text add kar ke download karo.</p>
+  <form id="promptForm" class="mt-8 rounded-xl border border-line bg-panel p-4">
+    <label for="prompt" class="lbl">Aap ka prompt</label>
+    <textarea id="prompt" class="field text-lg" rows="5" maxlength="400" required placeholder="Aik larka barish me chal raha hai"></textarea>
+    <div class="mt-3 flex flex-wrap items-center gap-3">
+      <div class="flex flex-1 flex-wrap gap-x-4 text-sm">
+        <label class="flex min-h-[44px] items-center gap-2 whitespace-nowrap"><input type="radio" name="len" value="6" checked> 1 min (6 scenes)</label>
+        <label class="flex min-h-[44px] items-center gap-2 whitespace-nowrap"><input type="radio" name="len" value="30"> 5 min (30 scenes)</label>
+      </div>
+      <button class="btn btn-gold w-full px-8 text-base sm:w-auto">Video Banao</button>
+    </div>
+  </form>
+  <div class="foot mt-5 flex flex-wrap gap-2" id="examples" aria-label="Example prompts"></div>
+</main>
+
+<!-- EDITOR -->
+<main id="editor" class="mx-auto max-w-7xl px-4 pt-4" hidden>
+  <div class="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+    <section aria-label="Video preview" class="min-w-0">
+      <div id="stage" class="mx-auto overflow-hidden rounded-xl border border-line bg-black">
+        <canvas id="cv" width="1280" height="720" class="block aspect-video w-full" role="img" aria-label="Video preview"></canvas>
+      </div>
+      <div class="mt-3 flex items-center gap-3">
+        <button id="playBtn" class="btn btn-gold w-24">Play</button>
+        <span id="clock" class="text-sm tabular-nums text-mute">0:00 / 0:00</span>
+        <label class="ml-auto flex min-h-[44px] items-center gap-2 text-sm"><input type="checkbox" id="subs" checked> Subtitles</label>
+      </div>
+      <div class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <button class="btn" id="musicBtn">Add Music</button>
+        <button class="btn" id="voBtn">Add Voiceover Text</button>
+        <button class="btn" id="editBtn">Edit Scene</button>
+        <button class="btn" id="apiBtn">Image API</button>
+        <button class="btn" id="aiAllBtn">AI Images Banao</button>
+        <button class="btn btn-gold" id="dlBtn">Download Video</button>
+      </div>
+    </section>
+    <section aria-label="Scenes" class="min-w-0">
+      <div class="mb-2 flex items-center justify-between"><h2 class="text-xl font-semibold">Scenes</h2><button id="addBtn" class="btn">+ Scene</button></div>
+      <div class="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-panel p-3">
+        <div class="flex-1 basis-56"><div class="text-sm text-mute">Total duration</div><div id="total" class="text-lg font-semibold"></div></div>
+        <button id="lenBtn" class="btn"></button>
+      </div>
+      <ol id="list" class="space-y-2 lg:overflow-y-auto lg:pr-1"></ol>
+    </section>
+  </div>
+  <section aria-label="Timeline" class="sticky bottom-0 z-10 -mx-4 mt-5 border-t border-line bg-panel px-4 pb-3 pt-2">
+    <div id="aiBar" class="mb-2 flex items-center gap-3 rounded-lg bg-raised pl-3 text-sm" hidden><span id="aiMsg" class="flex-1"></span><button id="aiStop" class="btn bg-line">Roko</button></div>
+    <div class="flex items-center gap-3 text-sm"><h2 class="font-semibold">Timeline</h2>
+      <label class="ml-auto flex items-center gap-2 text-mute">Zoom <input id="zoom" type="range" min="3" max="24" value="10" class="w-28"></label></div>
+    <div id="tlScroll" class="mt-1 overflow-x-auto"><div id="tl" class="relative cursor-pointer select-none"></div></div>
+  </section>
+</main>
+
+<!-- DIALOGS -->
+<dialog id="editDlg" class="dlg" aria-labelledby="edTitle"><form method="dialog" id="editForm">
+  <h2 class="text-xl font-semibold" id="edTitle"></h2>
+  <img id="edImg" crossorigin="anonymous" alt="Scene ki image" class="mt-3 aspect-video w-full rounded-lg bg-ink object-cover">
+  <div class="mt-2 grid grid-cols-3 gap-2">
+    <button type="button" class="btn px-2" id="edNext">Nayi photo</button>
+    <button type="button" class="btn px-2" id="edAI">AI image</button>
+    <button type="button" class="btn px-2" id="edUp">Upload</button>
+  </div>
+  <input type="file" id="edFile" accept="image/*" hidden>
+  <label class="lbl mt-4" for="edText">Scene ki story</label><textarea id="edText" class="field" rows="3"></textarea>
+  <label class="lbl mt-3" for="edVo">Voiceover text</label><textarea id="edVo" class="field" rows="2" placeholder="Khali ho to story hi parhi jayegi"></textarea>
+  <div class="mt-2 flex flex-wrap items-center gap-2"><button type="button" class="btn" id="edRec">Apni awaaz record karo</button><button type="button" class="btn" id="edRecDel">Awaaz hatao</button><audio id="edAudio" controls class="h-10 w-full"></audio></div>
+  <label class="lbl mt-3" for="edEn">AI image prompt (Roman Urdu khud English ban jayega)</label><textarea id="edEn" class="field" rows="2"></textarea>
+  <label class="lbl mt-3" for="edDur">Duration (2 se 60 seconds)</label><input id="edDur" class="field" type="number" min="2" max="60" required>
+  <div class="foot mt-5 flex gap-2"><button type="button" id="edDel" class="btn text-red-300">Delete</button><span class="flex-1"></span><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-gold">Save</button></div>
+</form></dialog>
+
+<dialog id="musicDlg" class="dlg" aria-label="Add Music">
+  <h2 class="text-xl font-semibold">Add Music</h2>
+  <div id="moods" class="mt-4 grid grid-cols-2 gap-2"></div>
+  <button class="btn mt-2 w-full" id="musUp">Apna music upload karo</button>
+  <input type="file" id="musFile" accept="audio/*" hidden>
+  <p id="musName" class="mt-3 text-sm text-mute" role="status"></p>
+  <label class="lbl mt-3" for="vol">Music volume</label><input id="vol" type="range" min="0" max="1" step="0.05" value="0.5" class="w-full">
+  <div class="foot mt-5 text-right"><button class="btn btn-gold" data-close>Theek hai</button></div>
+</dialog>
+
+<dialog id="voDlg" class="dlg" aria-label="Add Voiceover Text"><form method="dialog" id="voForm">
+  <h2 class="text-xl font-semibold">Add Voiceover Text</h2>
+  <p class="mt-1 text-sm text-mute">Ye text subtitle banta hai aur Play par computer isay parhta hai. Khali box mein story parhi jati hai. Download mein computer ki awaaz nahi aati. Us ke liye scene par Edit daba kar apni awaaz record karo.</p>
+  <label class="mt-2 flex min-h-[44px] items-center gap-2 text-sm"><input type="checkbox" id="speak" checked> Preview mein awaaz sunao</label>
+  <label class="lbl" for="voice">Urdu voice</label><select id="voice" class="field"></select>
+  <p id="voiceMsg" class="mb-3 mt-1 text-sm text-mute"></p>
+  <button type="button" class="btn w-full" id="voFill">Khali boxes story se bharo</button>
+  <div id="voList" class="mt-3 space-y-3"></div>
+  <div class="foot mt-5 flex justify-end gap-2"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-gold">Save</button></div>
+</form></dialog>
+
+<dialog id="apiDlg" class="dlg" aria-label="Image API"><form method="dialog" id="apiForm">
+  <h2 class="text-xl font-semibold">Image API</h2>
+  <label class="lbl mt-4" for="prov">Image service</label>
+  <select id="prov" class="field">
+    <option value="free">Pollinations, free (slow, 1 image mein 1 se 2 minute)</option>
+    <option value="key">Pollinations, apni API key ke saath (tez)</option>
+    <option value="custom">Koi aur API (custom URL)</option>
+  </select>
+  <div id="keyBox" class="mt-3"><label class="lbl" for="apiKey">API key</label><input id="apiKey" type="password" class="field" autocomplete="off">
+    <p class="mt-2 text-sm text-mute">Key <a class="text-teal underline" href="https://enter.pollinations.ai" target="_blank" rel="noopener">enter.pollinations.ai</a> se milti hai. Ye sirf isi browser mein save hoti hai. Images par aap ke account ka credit lagta hai.</p>
+    <label class="lbl mt-3" for="model">Model</label><input id="model" class="field" placeholder="zimage"></div>
+  <div id="urlBox" class="mt-3"><label class="lbl" for="customUrl">URL, jis mein {prompt} ho</label><input id="customUrl" class="field" placeholder="https://example.com/image?text={prompt}&amp;seed={seed}">
+    <p class="mt-2 text-sm text-mute">URL se seedhi image aani chahiye aur API ko CORS allow karna chahiye.</p></div>
+  <p id="apiErr" class="mt-3 text-sm text-red-300" role="alert"></p>
+  <div class="foot mt-5 flex justify-end gap-2"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-gold">Save</button></div>
+</form></dialog>
+
+<dialog id="dlDlg" class="dlg" aria-label="Download Video">
+  <h2 class="text-xl font-semibold">Download Video</h2>
+  <p id="dlMsg" class="mt-3 text-mute"></p>
+  <div class="mt-4 h-2 overflow-hidden rounded bg-ink"><div id="dlBar" class="h-full bg-gold" style="width:0"></div></div>
+  <div class="foot mt-5 flex flex-wrap justify-end gap-2"><button class="btn" id="dlCancel">Cancel</button><button class="btn btn-gold" id="dlStart">Recording shuru karo</button><a class="btn btn-gold" id="dlLink" hidden>File save karo</a></div>
+</dialog>
+
+<dialog id="askDlg" class="dlg" aria-labelledby="askMsg"><form method="dialog">
+  <p id="askMsg" class="text-lg"></p>
+  <div class="foot mt-5 flex justify-end gap-2"><button class="btn" value="no">Cancel</button><button class="btn btn-gold px-8" value="ok" autofocus>OK</button></div>
+</form></dialog>
+
+<div id="toast" role="status" class="pointer-events-none fixed left-1/2 top-4 z-50 w-max max-w-[90vw] -translate-x-1/2 rounded-lg border border-line bg-raised px-4 py-3 text-sm" hidden></div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const rnd = () => Math.floor(Math.random() * 1e6);
+let toastT;
+function toast(m) {
+  // Khule dialog ke upar bhi nazar aaye
+  (document.querySelector('dialog[open]') || document.body).append($('toast'));
+  $('toast').textContent = m; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, 4500);
+}
+
+function ask(m) {
+  return new Promise(done => {
+    const d = $('askDlg'); $('askMsg').textContent = m; d.returnValue = 'no';
+    d.onclose = () => done(d.returnValue === 'ok'); d.showModal();
+  });
+}
+
+/* ---------- STORY ---------- */
+// [pattern, naam, "ko" se pehle wali shakal, female?]
+const HEROES = [
+  [/\b(larki|girl|bachi|beti|princess|shehzadi)\b/i, 'larki', 'larki', 1],
+  [/\b(aurat|woman|maa|ammi|mother)\b/i, 'aurat', 'aurat', 1],
+  [/\b(billi|cat)\b/i, 'billi', 'billi', 1],
+  [/\b(chiriya|bird)\b/i, 'chiriya', 'chiriya', 1],
+  [/\b(larka|larke|boy|beta)\b/i, 'larka', 'larke', 0],
+  [/\b(bacha|baccha|bache|child|kid)\b/i, 'bacha', 'bache', 0],
+  [/\b(sher|lion)\b/i, 'sher', 'sher', 0],
+  [/\b(kutta|dog)\b/i, 'kutta', 'kutte', 0],
+  [/\b(admi|aadmi|man)\b/i, 'aadmi', 'aadmi', 0],
+  [/\brobot\b/i, 'robot', 'robot', 0]
+];
+// Choti video in 30 mein se SHORT wale scenes leti hai, is liye dono lambai mein kahani mukammal rehti hai.
+const SHORT = [0, 5, 11, 17, 23, 29];
+function beats(p) {
+  const [, n, o, f] = HEROES.find(h => h[0].test(p)) || [0, 'musafir', 'musafir', 0];
+  const g = (m, w) => f ? w : m;
+  return [
+    [p, 'opening wide shot'],
+    [`Charon taraf khamoshi hai. ${n} apni soch mein gum hai.`, 'thoughtful close-up portrait'],
+    [`Dil mein aik purana khwab hai, jo abhi tak poora nahi hua.`, 'dreamy memory, soft light'],
+    [`Achanak door se aik ajeeb si awaaz aati hai.`, 'looking into the distance, surprised'],
+    [`${n} ruk kar charon taraf ${g('dekhta', 'dekhti')} hai.`, 'standing still, looking around'],
+    [`Raaste mein ${o} ko aik purana khat milta hai.`, 'finding an old letter on the ground'],
+    [`Khat par kisi ka naam nahi, sirf aik chamakta nishan hai.`, 'glowing symbol on old paper, macro'],
+    [`Dil dharakta hai, magar woh khat khol ${g('leta', 'leti')} hai.`, 'opening an old letter'],
+    [`Andar likha hai: "Jo himmat kare, wohi manzil paaye."`, 'handwritten message, candle light'],
+    [`Khat ke peeche aik naqsha bana hua hai.`, 'old hand drawn map'],
+    [`${n} faisla ${g('karta', 'karti')} hai ke ab peeche nahi hatna.`, 'determined face, close-up'],
+    [`Khat ke nishan ke peeche aik naya safar shuru hota hai.`, 'starting a journey on a long road'],
+    [`Jaani pehchani jaghein peeche reh jaati hain.`, 'familiar places fading behind'],
+    [`Raaste mein aik buzurg milte hain aur dua dete hain.`, 'meeting a wise old man on the road'],
+    [`Buzurg kehte hain: "Mushkil se mat darna, woh guzar jaati hai."`, 'old man giving advice, warm light'],
+    [`Raat gehri hoti hai aur sitare raasta dikhate hain.`, 'starry night sky over a path'],
+    [`Subah ki pehli kiran naya hausla laati hai.`, 'sunrise over hills'],
+    [`Phir achanak raasta band ho jata hai. Saamne bari mushkil hai.`, 'blocked path, dramatic storm clouds'],
+    [`Tez hawa chalti hai aur naqsha ur jata hai.`, 'map flying away in strong wind'],
+    [`Aik pal ke liye umeed toot jaati hai.`, 'sitting alone, sad, dim light'],
+    [`Phir buzurg ki baat yaad aati hai.`, 'remembering, hopeful expression'],
+    [`${n} dobara uth ${g('khara hota', 'khari hoti')} hai.`, 'standing up again, heroic low angle'],
+    [`Aik chhota sa raasta nazar aata hai, jo pehle chhupa hua tha.`, 'hidden path revealed between trees'],
+    [`${n} himmat nahi ${g('haarta', 'haarti')}, aur manzil saamne nazar aati hai.`, 'destination visible on the horizon, golden light'],
+    [`Har qadam ke saath dil ki dharkan tez hoti hai.`, 'walking towards the light, back view'],
+    [`Wahan aik purana darwaza hai, jis par wohi nishan bana hai.`, 'ancient door with glowing symbol'],
+    [`Darwaza khulta hai aur roshni phail jaati hai.`, 'door opening, bright light rays'],
+    [`Andar khazana nahi, balke aik aaina hai.`, 'a large mirror in a glowing room'],
+    [`Aaine mein ${o} ko apni asli taqat nazar aati hai.`, 'reflection in mirror, confident'],
+    [`Woh muskura kar ghar ${g('lautta', 'lautti')} hai. Asal manzil apne aap par yaqeen tha.`, 'happy ending, walking home at sunset']
+  ].map(([a, b]) => [a.replace(/(^|[.] )([a-z])/g, (m, x, c) => x + c.toUpperCase()), b]);
+}
+
+// Wohi kahani Urdu script mein, Urdu voice ke liye (tarteeb beats() wali)
+const UR_NAMES = { larki: ['لڑکی', 'لڑکی'], aurat: ['عورت', 'عورت'], billi: ['بلی', 'بلی'], chiriya: ['چڑیا', 'چڑیا'], larka: ['لڑکا', 'لڑکے'], bacha: ['بچہ', 'بچے'], sher: ['شیر', 'شیر'], kutta: ['کتا', 'کتے'], aadmi: ['آدمی', 'آدمی'], robot: ['روبوٹ', 'روبوٹ'], musafir: ['مسافر', 'مسافر'] };
+function urduStory(p) {
+  const hero = HEROES.find(x => x[0].test(p)) || [0, 'musafir', '', 0], [n, o] = UR_NAMES[hero[1]], g = (m, w) => hero[3] ? w : m;
+  return [p,
+    `چاروں طرف خاموشی ہے۔ ${n} اپنی سوچ میں گم ہے۔`,
+    'دل میں ایک پرانا خواب ہے، جو ابھی تک پورا نہیں ہوا۔',
+    'اچانک دور سے ایک عجیب سی آواز آتی ہے۔',
+    `${n} رک کر چاروں طرف ${g('دیکھتا', 'دیکھتی')} ہے۔`,
+    `راستے میں ${o} کو ایک پرانا خط ملتا ہے۔`,
+    'خط پر کسی کا نام نہیں، صرف ایک چمکتا نشان ہے۔',
+    `دل دھڑکتا ہے، مگر وہ خط کھول ${g('لیتا', 'لیتی')} ہے۔`,
+    'اندر لکھا ہے: جو ہمت کرے، وہی منزل پائے۔',
+    'خط کے پیچھے ایک نقشہ بنا ہوا ہے۔',
+    `${n} فیصلہ ${g('کرتا', 'کرتی')} ہے کہ اب پیچھے نہیں ہٹنا۔`,
+    'خط کے نشان کے پیچھے ایک نیا سفر شروع ہوتا ہے۔',
+    'جانی پہچانی جگہیں پیچھے رہ جاتی ہیں۔',
+    'راستے میں ایک بزرگ ملتے ہیں اور دعا دیتے ہیں۔',
+    'بزرگ کہتے ہیں: مشکل سے مت ڈرنا، وہ گزر جاتی ہے۔',
+    'رات گہری ہوتی ہے اور ستارے راستہ دکھاتے ہیں۔',
+    'صبح کی پہلی کرن نیا حوصلہ لاتی ہے۔',
+    'پھر اچانک راستہ بند ہو جاتا ہے۔ سامنے بڑی مشکل ہے۔',
+    'تیز ہوا چلتی ہے اور نقشہ اڑ جاتا ہے۔',
+    'ایک پل کے لیے امید ٹوٹ جاتی ہے۔',
+    'پھر بزرگ کی بات یاد آتی ہے۔',
+    `${n} دوبارہ اٹھ ${g('کھڑا ہوتا', 'کھڑی ہوتی')} ہے۔`,
+    'ایک چھوٹا سا راستہ نظر آتا ہے، جو پہلے چھپا ہوا تھا۔',
+    `${n} ہمت نہیں ${g('ہارتا', 'ہارتی')}، اور منزل سامنے نظر آتی ہے۔`,
+    'ہر قدم کے ساتھ دل کی دھڑکن تیز ہوتی ہے۔',
+    'وہاں ایک پرانا دروازہ ہے، جس پر وہی نشان بنا ہے۔',
+    'دروازہ کھلتا ہے اور روشنی پھیل جاتی ہے۔',
+    'اندر خزانہ نہیں، بلکہ ایک آئینہ ہے۔',
+    `آئینے میں ${o} کو اپنی اصلی طاقت نظر آتی ہے۔`,
+    `وہ مسکرا کر گھر ${g('لوٹتا', 'لوٹتی')} ہے۔ اصل منزل اپنے آپ پر یقین تھا۔`];
+}
+function toUrdu(text) { const i = beats(S.prompt).findIndex(b => b[0] === text); return i > 0 ? urduStory(S.prompt)[i] : text; }
+
+/* ---------- STATE ---------- */
+let S = { prompt: '', scenes: [], parked: [], music: 'calm', vol: .5, subs: true, speak: true, snd: 1 };
+let sel = 0, t = 0, playing = false, exporting = false, musicFile = null;
+const total = () => S.scenes.reduce((a, s) => a + s.dur, 0);
+const startOf = i => S.scenes.slice(0, i).reduce((a, s) => a + s.dur, 0);
+function at(time) {
+  let a = 0;
+  for (let i = 0; i < S.scenes.length; i++) {
+    const d = S.scenes[i].dur;
+    if (time < a + d || i === S.scenes.length - 1) return { i, off: Math.min(time - a, d) };
+    a += d;
+  }
+}
+const makeScene = (b, i) => ({ id: Date.now() + '-' + Math.random(), beat: i, text: b[0], en: i ? `${S.prompt}, ${b[1]}` : S.prompt, vo: '', dur: 10, seed: rnd(), blob: null });
+
+const live = new Map(); // scene.id -> { img, url, ok }, ye save nahi hota
+function forget(s) { const r = live.get(s.id); if (r && r.blobUrl) URL.revokeObjectURL(r.blobUrl); live.delete(s.id); }
+function loadImg(s) {
+  forget(s);
+  const r = { img: new Image(), ok: false }; live.set(s.id, r);
+  if (s.blob) r.url = r.blobUrl = URL.createObjectURL(s.blob);
+  else { r.img.crossOrigin = 'anonymous'; r.url = `https://picsum.photos/seed/${s.seed}/1280/720`; }
+  return new Promise(done => {
+    r.img.onload = () => { r.ok = true; done(); if (!playing && live.get(s.id) === r) draw(); };
+    r.img.onerror = () => done();
+    r.img.src = r.url;
+  });
+}
+
+function setLength(n) {
+  const isShort = s => SHORT.includes(s.beat) || !Number.isInteger(s.beat); // apne add kiye scenes hamesha rehte hain
+  if (n === 30) {
+    const have = new Set([...S.scenes, ...S.parked].map(s => s.beat));
+    const fresh = beats(S.prompt).map((b, i) => have.has(i) ? null : makeScene(b, i)).filter(Boolean);
+    S.scenes = [...S.scenes, ...S.parked, ...fresh].sort((a, b) => a.beat - b.beat);
+    S.parked = [];
+    for (let i = S.scenes.length - 2; S.scenes.length > 30 && i > 0; i--) if (!isShort(S.scenes[i])) S.parked.push(...S.scenes.splice(i, 1));
+  } else {
+    S.parked.push(...S.scenes.filter(s => !isShort(s)));
+    const keep = S.scenes.filter(isShort);
+    S.scenes = keep.length ? keep : [S.parked.shift()];
+  }
+  S.scenes.forEach(s => live.has(s.id) || loadImg(s));
+  pause(); sel = 0; t = 0; render();
+}
+
+/* ---------- SAVE (IndexedDB, taake images bhi save hon) ---------- */
+function idb() {
+  return new Promise((ok, no) => {
+    const r = indexedDB.open('prompttovideo', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('p');
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  });
+}
+let saveT, saveWarned;
+function save() {
+  clearTimeout(saveT);
+  saveT = setTimeout(async () => {
+    try {
+      const db = await idb(), tx = db.transaction('p', 'readwrite');
+      tx.objectStore('p').put({ ...S, musicFile }, 'cur');
+      await new Promise((ok, no) => { tx.oncomplete = ok; tx.onerror = tx.onabort = () => no(tx.error); });
+      db.close();
+    } catch (e) { if (!saveWarned) { saveWarned = true; toast('Browser project save nahi kar saka. Page band karne se pehle video download kar lein.'); } }
+  }, 400);
+}
+async function restore() {
+  try {
+    const db = await idb();
+    const v = await new Promise((ok, no) => { const r = db.transaction('p').objectStore('p').get('cur'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    db.close(); return v;
+  } catch (e) { return null; }
+}
+
+/* ---------- DRAW ---------- */
+const cv = $('cv'), cx = cv.getContext('2d');
+function drawScene(i, off, alpha) {
+  const s = S.scenes[i], r = live.get(s.id);
+  cx.globalAlpha = alpha;
+  if (r && r.ok) {
+    const k = Math.min(1, off / s.dur), z = i % 2 ? 1.14 - .12 * k : 1.02 + .12 * k, im = r.img;
+    const sc = Math.max(1280 / im.naturalWidth, 720 / im.naturalHeight) * z, w = im.naturalWidth * sc, h = im.naturalHeight * sc;
+    cx.drawImage(im, (1280 - w) / 2, (720 - h) / 2, w, h);
+  } else {
+    cx.fillStyle = '#21272b'; cx.fillRect(0, 0, 1280, 720);
+    cx.fillStyle = '#9aa7ae'; cx.font = '600 44px Outfit, sans-serif'; cx.textAlign = 'center'; cx.fillText('Scene ' + (i + 1), 640, 330);
+  }
+  cx.globalAlpha = 1;
+}
+function wrap(text, max) {
+  const out = []; let line = '';
+  for (const w of text.split(/\s+/)) {
+    const n = line ? line + ' ' + w : w;
+    if (line && cx.measureText(n).width > max) { out.push(line); line = w; } else line = n;
+  }
+  if (line) out.push(line);
+  return out;
+}
+function draw() {
+  if (!S.scenes.length) return;
+  const { i, off } = at(t), s = S.scenes[i];
+  cx.fillStyle = '#000'; cx.fillRect(0, 0, 1280, 720);
+  if (i > 0 && off < .6) { drawScene(i - 1, S.scenes[i - 1].dur, 1); drawScene(i, off, off / .6); } else drawScene(i, off, 1);
+  const txt = (s.vo || s.text).trim();
+  if (S.subs && txt) {
+    // Lamba text 3 line ke hisson mein baari baari aata hai
+    cx.font = '600 38px Outfit, "Noto Nastaliq Urdu", sans-serif'; cx.textAlign = 'center';
+    const all = wrap(txt, 1080), pages = Math.ceil(all.length / 3), pg = Math.min(pages - 1, Math.floor(off / s.dur * pages)), lines = all.slice(pg * 3, pg * 3 + 3);
+    const gr = cx.createLinearGradient(0, 430, 0, 720); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.85)');
+    cx.fillStyle = gr; cx.fillRect(0, 430, 1280, 290);
+    cx.fillStyle = '#fff'; lines.forEach((l, k) => cx.fillText(l, 640, 670 - (lines.length - 1 - k) * 50));
+  }
+  $('clock').textContent = fmt(t) + ' / ' + fmt(total());
+  const ph = $('playhead'); if (ph) ph.style.transform = `translateX(${t * pps()}px)`;
+}
+
+/* ---------- AUDIO ---------- */
+let ac, gain, recDest, src; const bufs = {};
+function audio() {
+  if (!ac) {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    gain = ac.createGain(); recDest = ac.createMediaStreamDestination();
+    gain.connect(ac.destination); gain.connect(recDest);
+    const hum = ac.createConstantSource(); hum.offset.value = 1e-5; hum.connect(recDest); hum.start();
+  }
+  gain.gain.value = S.vol; return ac;
+}
+// naam, chords, har chord ke seconds, awaaz ki qisam
+const MOODS = {
+  none: ['Music nahi'],
+  calm: ['Pur-sukoon', [[220, 261.6, 329.6], [174.6, 220, 261.6], [196, 246.9, 293.7], [164.8, 196, 246.9]], 4, 'sine'],
+  happy: ['Khushi', [[261.6, 329.6, 392], [196, 246.9, 293.7], [220, 261.6, 329.6], [174.6, 220, 261.6]], 2, 'triangle'],
+  drama: ['Dramatic', [[110, 130.8, 164.8], [87.3, 110, 130.8], [98, 116.5, 146.8], [82.4, 98, 123.5]], 4, 'sawtooth']
+};
+async function buffer(m) {
+  if (m === 'none') return null;
+  if (bufs[m]) return bufs[m];
+  if (m === 'file') return bufs.file = await audio().decodeAudioData(await musicFile.arrayBuffer());
+  const [, chords, len, type] = MOODS[m], oc = new OfflineAudioContext(1, 22050 * len * chords.length, 22050);
+  const lp = oc.createBiquadFilter(); lp.frequency.value = type === 'sawtooth' ? 650 : 2200; lp.connect(oc.destination);
+  const note = (fr, st, du, v) => {
+    const o = oc.createOscillator(), e = oc.createGain(); o.type = type; o.frequency.value = fr;
+    e.gain.setValueAtTime(0, st); e.gain.linearRampToValueAtTime(v, st + Math.min(.5, du * .2)); e.gain.linearRampToValueAtTime(0, st + du);
+    o.connect(e).connect(lp); o.start(st); o.stop(st + du);
+  };
+  chords.forEach((c, i) => { c.forEach(fr => note(fr, i * len, len, .13)); for (let k = 0; k < 8; k++) note(c[k % 3] * 2, i * len + k * len / 8, len / 8, .09); });
+  return bufs[m] = oc.startRendering(); // promise save hota hai, taake do dafa na bane
+}
+function stopMusic() { if (src) { try { src.stop(); } catch (e) {} src.disconnect(); src = null; } }
+async function startMusic(me) {
+  const b = await buffer(S.music).catch(() => { toast('Music nahi chal saka.'); return null; });
+  if (me !== run) return;
+  stopMusic(); if (!b) return;
+  src = ac.createBufferSource(); src.buffer = b; src.loop = true; src.connect(gain); src.start(0, t % b.duration);
+}
+// Record ki hui awaaz (download mein bhi jati hai). Na ho to preview mein browser text parhta hai.
+const recBufs = new WeakMap(); let vSrc = null, sayT, utter;
+if ('speechSynthesis' in window) speechSynthesis.getVoices(); // Chrome voices ki list der se deta hai
+async function loadVoices() {
+  for (const s of S.scenes) if (s.rec && !recBufs.has(s.rec)) try { recBufs.set(s.rec, await audio().decodeAudioData(await s.rec.arrayBuffer())); } catch (e) { toast('Aik record ki hui awaaz nahi khuli.'); }
+}
+const urduVoices = () => speechSynthesis.getVoices().filter(x => /^ur/i.test(x.lang)).sort((a, b) => /PK/i.test(b.lang) - /PK/i.test(a.lang));
+function hush() {
+  clearTimeout(sayT); if (vSrc) { try { vSrc.stop(); } catch (e) {} vSrc.disconnect(); vSrc = null; }
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+}
+function say(s, off) {
+  hush();
+  const b = s.rec && recBufs.get(s.rec);
+  if (b) {
+    if (off < b.duration) { vSrc = ac.createBufferSource(); vSrc.buffer = b; vSrc.connect(ac.destination); vSrc.connect(recDest); vSrc.start(0, off); }
+    return;
+  }
+  let text = (s.vo || s.text).trim();
+  if (!('speechSynthesis' in window) || !S.speak || exporting || !text) return;
+  // cancel() ke foran baad speak() Chrome kabhi kabhi kha jata hai
+  sayT = setTimeout(() => {
+    const v = speechSynthesis.getVoices(), ur = urduVoices(), pick = ur.find(x => x.name === S.voice) || ur[0];
+    if (pick) text = toUrdu(text);
+    const u = utter = new SpeechSynthesisUtterance(text), urdu = /[\u0600-\u06ff]/.test(text);
+    const voice = urdu ? pick : ( (v.find(x => /^hi/i.test(x.lang)) || v.find(x => /^en-IN/i.test(x.lang)) || v.find(x => /^en/i.test(x.lang))));
+    if (voice) { u.voice = voice; u.lang = voice.lang; }
+    u.addEventListener('start', () => clearTimeout(sayT));
+    u.addEventListener('error', e => {
+      if (/interrupted|canceled/.test(e.error) || utter !== u || !playing) return;
+      clearTimeout(sayT); toast('Ye awaaz nahi chali. Internet check karo ya Add Voiceover Text mein doosri voice chuno.');
+      const w = utter = new SpeechSynthesisUtterance((s.vo || s.text).trim()), alt = v.find(x => x.localService && /^en/i.test(x.lang));
+      if (alt) { w.voice = alt; w.lang = alt.lang; speechSynthesis.speak(w); }
+    });
+    speechSynthesis.speak(u);
+    const local = !urdu && voice && !voice.localService && v.find(x => x.localService && /^en/i.test(x.lang));
+    if (local) sayT = setTimeout(() => { speechSynthesis.cancel(); const w = utter = new SpeechSynthesisUtterance(text); w.voice = local; w.lang = local.lang; sayT = setTimeout(() => speechSynthesis.speak(w), 120); }, 4000);
+  }, 120);
+}
+
+/* ---------- PLAYBACK ---------- */
+let base = 0, lastI = -1, run = 0;
+async function play() {
+  if (playing || !S.scenes.length) return;
+  if (t >= total() - .05) t = 0;
+  const me = ++run; playing = true; $('playBtn').textContent = 'Pause'; lastI = -1;
+  const sound = audio().resume().then(() => startMusic(me));
+  await loadVoices(); if (me !== run) return;
+  if (exporting) { await sound; if (me !== run) return; }
+  base = performance.now() - t * 1000;
+  if (!exporting) requestAnimationFrame(function loop() { if (me !== run) return; if (tick()) requestAnimationFrame(loop); else pause(); });
+}
+function pause() { run++; playing = false; $('playBtn').textContent = 'Play'; stopMusic(); hush(); }
+function tick() {
+  t = Math.min(total(), Math.max(0, (performance.now() - base) / 1000));
+  const { i, off } = at(t);
+  if (i !== lastI) { lastI = i; say(S.scenes[i], off < .7 ? 0 : off); mark(i); }
+  follow(); draw(); return t < total();
+}
+function seek(x) { const was = playing; pause(); t = Math.max(0, Math.min(total() - .01, x)); mark(at(t).i); draw(); if (was) play(); }
+const goScene = i => seek(i ? startOf(i) + .61 : 0); // crossfade ke baad
+
+/* ---------- UI RENDER ---------- */
+const pps = () => +$('zoom').value;
+function mark(i) {
+  sel = i;
+  document.querySelectorAll('[data-i]').forEach(e => { const on = +e.dataset.i === i; e.style.borderColor = on ? '#ffb224' : ''; on ? e.setAttribute('aria-current', 'true') : e.removeAttribute('aria-current'); });
+}
+function follow() { const x = t * pps(), b = $('tlScroll'); if (x < b.scrollLeft || x > b.scrollLeft + b.clientWidth - 40) b.scrollLeft = Math.max(0, x - 40); }
+function thumb(s, cls) { const im = el('img', cls); im.alt = ''; im.draggable = false; if (!s.blob) im.crossOrigin = 'anonymous'; im.src = live.get(s.id).url; return im; }
+function render() {
+  const n = S.scenes.length, T = total(), same = S.scenes.every(s => s.dur === S.scenes[0].dur);
+  $('total').textContent = same ? `${n} Scenes × ${S.scenes[0].dur} sec = ${T} seconds (${fmt(T)})` : `${n} Scenes = ${T} seconds (${fmt(T)})`;
+  const long = n >= 30; $('lenBtn').textContent = long ? '1 Minute wali video (6 scenes)' : '5 Minute ki video (30 scenes)'; $('lenBtn').dataset.n = long ? 6 : 30;
+  const top = $('list').scrollTop;
+  $('list').replaceChildren(...S.scenes.map((s, i) => {
+    const li = el('li', 'flex items-stretch rounded-lg border border-line bg-panel'); li.dataset.i = i;
+    const b = el('button', 'flex min-w-0 flex-1 gap-3 rounded-lg p-2 text-left hover:bg-raised'), tx = el('span', 'min-w-0 flex-1'), hd = el('span', 'flex gap-3 text-sm');
+    hd.append(el('b', 'font-semibold text-gold', 'Scene ' + (i + 1)), el('span', 'text-mute', s.dur + ' seconds'));
+    tx.append(hd, el('span', 'mt-1 block break-words text-sm', s.text));
+    b.append(thumb(s, 'aspect-video w-28 shrink-0 self-start rounded bg-ink object-cover'), tx); b.onclick = () => goScene(i);
+    const e = el('button', 'shrink-0 rounded-lg px-4 text-sm text-mute hover:bg-raised hover:text-white', 'Edit'); e.setAttribute('aria-label', `Scene ${i + 1} edit karo`); e.onclick = () => openEdit(i);
+    li.append(b, e); return li;
+  }));
+  $('list').scrollTop = top;
+  renderTl(); mark(Math.min(sel, n - 1)); save();
+}
+function renderTl() {
+  const p = pps(), T = total(), tl = $('tl'); tl.style.width = T * p + 2 + 'px';
+  const ruler = el('div', 'relative h-5 text-[11px] text-mute'), step = p < 6 ? 30 : 10;
+  for (let x = 0; x < T; x += step) { const m = el('span', 'absolute border-l border-line pl-1', fmt(x)); m.style.left = x * p + 'px'; ruler.append(m); }
+  const row = el('div', 'flex');
+  S.scenes.forEach((s, i) => {
+    const c = el('button', 'relative h-14 shrink-0 overflow-hidden rounded border-2 border-ink bg-raised'); c.dataset.i = i; c.style.width = s.dur * p + 'px'; c.setAttribute('aria-label', 'Scene ' + (i + 1));
+    c.append(thumb(s, 'pointer-events-none h-full w-full object-cover'), el('span', 'absolute left-0 top-0 rounded-br bg-black/75 px-1 text-[11px]', i + 1));
+    c.onclick = e => { if (!e.detail) goScene(i); }; // keyboard; mouse ka click neeche #tl sambhalta hai
+    row.append(c);
+  });
+  const vo = el('div', 'relative mt-1 h-4');
+  S.scenes.forEach((s, i) => { if (!s.vo.trim() && !s.rec) return; const v = el('span', 'absolute h-4 truncate rounded bg-teal px-1 text-[11px] leading-4 text-ink', s.rec ? 'Aap ki awaaz' : s.vo); v.style.left = startOf(i) * p + 1 + 'px'; v.style.width = s.dur * p - 2 + 'px'; vo.append(v); });
+  if (!vo.children.length) vo.append(el('span', 'absolute whitespace-nowrap text-[11px] leading-4 text-mute', S.speak ? 'Voiceover: Play par story parhi jayegi' : 'Voiceover band hai'));
+  const mu = el('div', 'mt-1 h-4 truncate rounded text-[11px] leading-4 ' + (S.music === 'none' ? 'text-mute' : 'bg-gold px-1 text-ink'), S.music === 'none' ? 'Music abhi nahi hai' : 'Music: ' + musicLabel());
+  const ph = el('div', 'pointer-events-none absolute left-0 top-0 h-full w-0.5 bg-white'); ph.id = 'playhead';
+  tl.replaceChildren(ruler, row, vo, mu, ph); mark(sel); draw();
+}
+$('tl').onclick = e => { if (e.detail) seek((e.clientX - $('tl').getBoundingClientRect().left) / pps()); };
+$('zoom').oninput = () => { renderTl(); follow(); };
+function show(ed) { $('home').hidden = ed; $('editor').hidden = !ed; $('newBtn').hidden = !ed; $('resumeBtn').hidden = ed || !S.scenes.length; if (!ed) pause(); else if (S.music !== 'none' && S.music !== 'file') buffer(S.music).catch(() => {}); scrollTo(0, 0); }
+
+/* ---------- HOME ---------- */
+['Aik larka barish me chal raha hai', 'Aik larki purani haveli me dakhil hoti hai', 'Aik sher jungle me apna ghar dhoond raha hai'].forEach(x => {
+  const b = el('button', 'btn text-left font-normal text-mute', x); b.onclick = () => { $('prompt').value = x; $('prompt').focus(); }; $('examples').append(b);
+});
+$('promptForm').onsubmit = async e => {
+  e.preventDefault(); const p = $('prompt').value.trim(); if (!p) return toast('Pehle prompt likho.');
+  if (S.scenes.length && !await ask('Purani video ki jagah nayi ban jayegi. Theek hai?')) return;
+  stopAI(); [...S.scenes, ...S.parked].forEach(forget);
+  const b = beats(p); S.prompt = p; S.parked = []; S.scenes = SHORT.map(i => makeScene(b[i], i));
+  show(true); setLength(+document.querySelector('[name=len]:checked').value);
+};
+$('homeBtn').onclick = $('newBtn').onclick = () => show(false);
+$('resumeBtn').onclick = () => { show(true); render(); };
+$('playBtn').onclick = () => playing ? pause() : play();
+$('lenBtn').onclick = () => { stopAI(); setLength(+$('lenBtn').dataset.n); };
+$('subs').onchange = e => { S.subs = e.target.checked; draw(); save(); };
+$('addBtn').onclick = () => {
+  pause(); const a = S.scenes[sel], b = S.scenes[sel + 1];
+  const s = makeScene(['Yahan apni story likho.', 'new scene'], b ? (a.beat + b.beat) / 2 : a.beat + .5);
+  if (Number.isInteger(s.beat)) s.beat += .25; // poore number sirf tayyar story ke scenes ke hain
+  S.scenes.splice(sel + 1, 0, s); loadImg(s); sel++; t = startOf(sel) + .61; render(); openEdit(sel);
+};
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+
+/* ---------- EDIT SCENE ---------- */
+let ed = null;
+function openEdit(i) {
+  pause(); ed = S.scenes[i]; $('edTitle').textContent = 'Edit Scene ' + (i + 1);
+  $('edText').value = ed.text; $('edVo').value = ed.vo; $('edEn').value = ed.en; $('edDur').value = ed.dur; $('edImg').src = live.get(ed.id).url;
+  recUI(); $('editDlg').showModal();
+}
+let mic = null;
+function recUI() {
+  $('edRec').textContent = mic ? 'Recording ho rahi hai, rokne ke liye dabao' : 'Apni awaaz record karo'; $('edRec').classList.toggle('btn-gold', !!mic);
+  const has = !!(ed && ed.rec && !mic); $('edRecDel').hidden = $('edAudio').hidden = !has;
+  if ($('edAudio').src) { URL.revokeObjectURL($('edAudio').src); $('edAudio').removeAttribute('src'); }
+  if (has) $('edAudio').src = URL.createObjectURL(ed.rec);
+}
+$('edRec').onclick = async () => {
+  if (mic) return mic.stop();
+  const s = ed; let st;
+  try { st = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { return toast('Mic nahi mila. Mic lagao aur browser mein Allow dabao.'); }
+  if (ed !== s || mic) return st.getTracks().forEach(x => x.stop());
+  const parts = [], r = mic = new MediaRecorder(st);
+  r.ondataavailable = e => parts.push(e.data);
+  r.onstop = async () => {
+    st.getTracks().forEach(x => x.stop()); mic = null; s.rec = new Blob(parts, { type: r.mimeType }); $('edRec').textContent = 'Awaaz save ho rahi hai...';
+    await loadVoices(); const b = recBufs.get(s.rec);
+    // Awaaz scene se lambi ho to scene lamba ho jata hai
+    if (b && b.duration > s.dur) { s.dur = Math.min(60, Math.ceil(b.duration)); if (ed === s) $('edDur').value = s.dur; }
+    recUI(); render();
+  };
+  r.start(); recUI(); setTimeout(() => { if (mic === r) r.stop(); }, 59000);
+};
+$('edRecDel').onclick = () => { ed.rec = null; recUI(); render(); };
+$('editBtn').onclick = () => openEdit(sel);
+function setImg(s, blob) { s.blob = blob; if (!blob) s.seed = rnd(); loadImg(s); if (ed === s) $('edImg').src = live.get(s.id).url; render(); }
+function applyEdit() {
+  ed.text = $('edText').value.trim(); ed.vo = $('edVo').value.trim(); ed.en = $('edEn').value.trim();
+  ed.dur = Math.max(2, Math.min(60, Math.round(+$('edDur').value) || 10));
+  sel = S.scenes.indexOf(ed); t = sel ? startOf(sel) + .61 : 0; render();
+}
+$('editForm').onsubmit = applyEdit;
+$('edNext').onclick = () => setImg(ed, null);
+$('edUp').onclick = () => $('edFile').click();
+$('edFile').onchange = async e => {
+  const f = e.target.files[0], s = ed; e.target.value = ''; if (!f || !s) return;
+  try { setImg(s, await shrink(f)); } catch (x) { toast('Ye image nahi khuli. JPG ya PNG try karo.'); }
+};
+$('edAI').onclick = () => { const s = ed; applyEdit(); $('editDlg').close(); runAI([s]); };
+$('edDel').onclick = async () => {
+  if (S.scenes.length < 2) return toast('Kam az kam 1 scene zaroori hai.');
+  if (!await ask('Ye scene delete karna hai?')) return;
+  S.scenes = S.scenes.filter(s => s !== ed); forget(ed); $('editDlg').close(); sel = Math.min(sel, S.scenes.length - 1); t = startOf(sel); render();
+};
+$('editDlg').onclose = () => { ed = null; if (mic) mic.stop(); $('edAudio').pause(); };
+async function shrink(blob) { // bari photos ko chhota karta hai
+  const bm = await createImageBitmap(blob), k = Math.min(1, 1600 / Math.max(bm.width, bm.height)), c = el('canvas');
+  c.width = Math.max(1, bm.width * k); c.height = Math.max(1, bm.height * k); c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); bm.close();
+  return new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(Error('image')), 'image/jpeg', .88));
+}
+
+/* ---------- MUSIC ---------- */
+function musicLabel() { return S.music === 'file' ? musicFile.name : MOODS[S.music][0]; }
+function musUI() { $('musName').textContent = 'Abhi: ' + musicLabel(); document.querySelectorAll('#moods button').forEach(b => { const on = b.dataset.m === S.music; b.classList.toggle('btn-gold', on); b.setAttribute('aria-pressed', on); }); }
+Object.entries(MOODS).forEach(([k, m]) => { const b = el('button', 'btn', m[0]); b.dataset.m = k; b.onclick = () => { S.music = k; musUI(); renderTl(); save(); sample(); }; $('moods').append(b); });
+async function sample() { // chunne par 8 second sunata hai
+  stopMusic(); await audio().resume(); const m = S.music, b = await buffer(m);
+  if (!b || !$('musicDlg').open || S.music !== m) return;
+  stopMusic(); src = ac.createBufferSource(); src.buffer = b; src.connect(gain); src.start(0, 0, 8);
+}
+$('musicBtn').onclick = () => { pause(); musUI(); $('vol').value = S.vol; $('musicDlg').showModal(); };
+$('musicDlg').onclose = () => { if (!playing) stopMusic(); };
+$('musUp').onclick = () => $('musFile').click();
+$('musFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { bufs.file = await audio().decodeAudioData(await f.arrayBuffer()); musicFile = f; S.music = 'file'; musUI(); renderTl(); save(); sample(); }
+  catch (x) { toast('Ye audio file nahi khuli. MP3 try karo.'); }
+};
+$('vol').oninput = e => { S.vol = +e.target.value; if (gain) gain.gain.value = S.vol; save(); };
+
+/* ---------- VOICEOVER ---------- */
+$('voBtn').onclick = () => {
+  pause(); $('speak').checked = S.speak;
+  const ur = 'speechSynthesis' in window ? urduVoices() : [];
+  $('voice').replaceChildren(...(ur.length ? ur.map(v => { const o = el('option', '', v.name.replace('Microsoft ', '').replace(' Online (Natural)', '')); o.value = v.name; return o; }) : [el('option', '', 'Is browser mein Urdu voice nahi hai')]));
+  $('voice').disabled = !ur.length; if (ur.some(v => v.name === S.voice)) $('voice').value = S.voice;
+  $('voiceMsg').textContent = ur.length ? 'Tayyar kahani Urdu mein parhi jayegi. Apna text is box mein Urdu script mein likho to wo bhi Urdu voice mein aayega.' : 'Pakistani Urdu voice ke liye website Microsoft Edge mein kholo.';
+  $('voList').replaceChildren(...S.scenes.map((s, i) => {
+    const d = el('div'), l = el('label', 'lbl', 'Scene ' + (i + 1)), a = el('textarea', 'field');
+    a.id = 'vo' + i; a.rows = 2; a.value = s.vo; a.placeholder = s.text; l.htmlFor = a.id; d.append(l, a); return d;
+  }));
+  $('voDlg').showModal();
+};
+$('voFill').onclick = () => S.scenes.forEach((s, i) => { if (!$('vo' + i).value.trim()) $('vo' + i).value = s.text; });
+$('voForm').onsubmit = () => { S.scenes.forEach((s, i) => s.vo = $('vo' + i).value.trim()); S.speak = $('speak').checked; if (!$('voice').disabled) S.voice = $('voice').value; render(); };
+
+/* ---------- IMAGE API ---------- */
+let api = { prov: 'free', key: '', model: 'zimage', url: '' };
+try { Object.assign(api, JSON.parse(localStorage.getItem('ptv-api') || '{}')); } catch (e) {}
+const apiUI = () => { $('keyBox').hidden = $('prov').value !== 'key'; $('urlBox').hidden = $('prov').value !== 'custom'; $('apiErr').textContent = ''; };
+$('prov').onchange = apiUI;
+$('apiBtn').onclick = () => { $('prov').value = api.prov; $('apiKey').value = api.key; $('model').value = api.model; $('customUrl').value = api.url; apiUI(); $('apiDlg').showModal(); };
+$('apiForm').onsubmit = e => {
+  const n = { prov: $('prov').value, key: $('apiKey').value.trim(), model: $('model').value.trim() || 'zimage', url: $('customUrl').value.trim() };
+  const err = n.prov === 'key' && !n.key ? 'API key likho.' : n.prov === 'custom' && !/^https:\/\/.+\{prompt\}/.test(n.url) ? 'URL https:// se shuru ho aur us mein {prompt} ho.' : '';
+  if (err) { e.preventDefault(); $('apiErr').textContent = err; return; }
+  api = n; try { localStorage.setItem('ptv-api', JSON.stringify(api)); } catch (x) {}
+  setTimeout(() => toast('Save ho gaya. Ab "AI Images Banao" dabao.'));
+};
+let job = null;
+function stopAI() { if (job) job.abort(); job = null; $('aiBar').hidden = true; $('aiAllBtn').disabled = false; }
+$('aiStop').onclick = stopAI;
+$('aiAllBtn').onclick = async () => {
+  const n = S.scenes.length;
+  if (!await ask(api.prov === 'free'
+    ? `Free service slow hai. ${n} images mein taqreeban ${Math.ceil(n * .75)} se ${Math.ceil(n * 1.7)} minute lagenge. Tab khula rakho. Shuru karein?`
+    : `${n} images banengi aur aap ke API account ka credit lag sakta hai. Shuru karein?`)) return;
+  runAI([...S.scenes]);
+};
+// Image AI Roman Urdu nahi samajhta, is liye prompt pehle English mein badalta hai
+const trCache = new Map();
+const isEnglish = x => !/[^ -~\s]/.test(x) && /\b(the|an?|is|in|of|and|with|on|at)\b/i.test(x) && !/\b(hai|hain|aik|ek|ka|ki|ke|ko|mein|me|se|par|raha|rahi|rahe|aur|tha|thi)\b/i.test(x);
+async function toEnglish(x, signal) {
+  x = x.trim(); if (!x || isEnglish(x)) return x;
+  if (trCache.has(x)) return trCache.get(x);
+  const r = await fetch('https://api.mymemory.translated.net/get?langpair=' + encodeURIComponent('ur|en') + '&q=' + encodeURIComponent(x), { signal }), j = await r.json(), out = j.responseData && j.responseData.translatedText;
+  if (!r.ok || +j.responseStatus !== 200 || !out || /MYMEMORY WARNING/i.test(out)) throw Error('translate');
+  const clean = out.trim().replace(/[.۔]+$/, ''); trCache.set(x, clean); return clean;
+}
+async function prepare(s, signal) {
+  const src = s.en || s.text; if (s.enOk && s.enOk === src) return;
+  // Tayyar scenes: pehle scene ka manzar, phir asal prompt
+  s.en = src.startsWith(S.prompt + ', ') ? src.slice(S.prompt.length + 2) + ', ' + await toEnglish(S.prompt, signal) : await toEnglish(src, signal);
+  s.enOk = s.en; save();
+}
+function request(s) {
+  const p = encodeURIComponent((s.en || s.text).slice(0, 500) + ', cinematic film still, highly detailed'), seed = rnd();
+  if (api.prov === 'custom') return [api.url.replaceAll('{prompt}', p).replaceAll('{seed}', seed), {}];
+  const q = `${p}?width=1280&height=720&seed=${seed}&safe=true`;
+  return api.prov === 'key'
+    ? [`https://gen.pollinations.ai/image/${q}&model=${encodeURIComponent(api.model)}`, { headers: { Authorization: 'Bearer ' + api.key } }]
+    : [`https://image.pollinations.ai/prompt/${q}&nologo=true`, {}];
+}
+async function runAI(list) {
+  if (job) return toast('AI images pehle se ban rahi hain.');
+  const me = job = new AbortController(); $('aiBar').hidden = false; $('aiAllBtn').disabled = true;
+  let good = 0, bad = 0, stop = '';
+  const msg = m => { if (job === me) $('aiMsg').textContent = m; };
+  for (let k = 0; k < list.length && !stop && job === me; k++) {
+    const s = list[k]; let done = false, fails = 0, waits = 0;
+    if (!S.scenes.includes(s)) continue;
+    try { msg('Prompt English mein badal raha hai...'); await prepare(s, me.signal); }
+    catch (e) { if (me.signal.aborted) return; stop = 'Prompt ka English tarjuma nahi ho saka. Edit mein "AI image prompt" English mein likh kar dobara try karo.'; break; }
+    while (!done && fails < 3 && !stop && job === me) {
+      msg(`AI image ${k + 1} / ${list.length} ban rahi hai...`);
+      try {
+        const [u, o] = request(s), r = await fetch(u, { ...o, signal: me.signal });
+        if (r.ok) {
+          const b = await shrink(await r.blob()); if (job !== me) return;
+          if (S.scenes.includes(s)) setImg(s, b);
+          done = true; good++; break;
+        }
+        const body = await r.text();
+        if (/FREE_LIMIT/.test(body) || r.status === 429) {
+          if (++waits > 8) { stop = 'Service ki limit khatam nahi ho rahi. Thori der baad try karo.'; break; }
+          const m = body.match(/after (\d+)\s*s/i);
+          for (let w = (m ? +m[1] : 45) + 2; w > 0 && job === me; w--) { msg(`Image ${k + 1} / ${list.length}: free limit, ${w} second intezar...`); await sleep(1000); }
+        } else if (r.status === 401 || r.status === 403) stop = 'API key qabool nahi hui. Image API mein key check karo.';
+        else if (r.status === 402) stop = 'API account ka credit khatam hai.';
+        else if (r.status === 400 || r.status === 404) stop = `API ne request rad ki (${r.status}). Model ya URL check karo.`;
+        else { fails++; await sleep(3000); }
+      } catch (e) { if (me.signal.aborted) return; fails++; await sleep(3000); }
+    }
+    if (!done && !stop) bad++;
+  }
+  if (job !== me) return;
+  stopAI();
+  toast(stop || (bad ? `${good} images ban gayin, ${bad} nahi banin. Un scenes mein purani photo mojood hai.` : `${good} AI image tayyar.`));
+}
+
+/* ---------- DOWNLOAD ---------- */
+const MIME = ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+let rec = null, dlUrl = null;
+$('dlBtn').onclick = () => {
+  if (job) return toast('Pehle AI images mukammal hone do ya "Roko" dabao.');
+  pause(); const ok = !!(window.MediaRecorder && cv.captureStream);
+  $('dlStart').hidden = false; $('dlStart').disabled = !ok; $('dlLink').hidden = true; $('dlBar').style.width = 0; $('dlCancel').textContent = 'Cancel';
+  $('dlMsg').textContent = ok ? `Video aap ke browser mein record hogi, is liye ${fmt(total())} lagenge. Tab ko khula aur saamne rakho.${S.scenes.some(s => s.rec) ? '' : ' Is video mein music hoga, bolne ki awaaz nahi. Bolne ki awaaz ke liye pehle scene par Edit daba kar record karo.'}` : 'Is browser mein video download nahi chalta. Chrome ya Edge mein kholo.';
+  $('dlDlg').showModal();
+};
+$('dlStart').onclick = async () => {
+  if (exporting) return;
+  const me = exporting = {}; $('dlStart').hidden = true; $('dlMsg').textContent = 'Images load ho rahi hain...';
+  let worker, stream;
+  try {
+    await Promise.race([Promise.all(S.scenes.map(s => live.get(s.id).ok ? 0 : loadImg(s))), sleep(40000)]);
+    if (exporting !== me) return;
+    const miss = S.scenes.filter(s => !live.get(s.id).ok).length;
+    if (miss && !await ask(`${miss} images load nahi huin. In ki jagah khali scene aayega. Phir bhi banayein?`)) return endExport();
+    if (exporting !== me) return;
+    await document.fonts.ready; t = 0; audio(); draw();
+    stream = cv.captureStream(30); recDest.stream.getAudioTracks().forEach(a => stream.addTrack(a));
+    const type = MIME.find(m => MediaRecorder.isTypeSupported(m)), chunks = [];
+    const r = rec = new MediaRecorder(stream, { ...(type && { mimeType: type }), videoBitsPerSecond: 5e6 });
+    r.ondataavailable = e => e.data.size && chunks.push(e.data);
+    const ended = new Promise((ok, no) => { r.onstop = ok; r.onerror = e => no(e.error || Error('recorder')); });
+    await play(); if (exporting !== me) return;
+    r.start(1000);
+    // Worker ka timer background tab mein bhi nahi rukta
+    const wurl = URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),33)'])); worker = new Worker(wurl);
+    worker.onmessage = () => {
+      if (exporting !== me || r.state !== 'recording') return;
+      const more = tick(); $('dlBar').style.width = t / total() * 100 + '%'; $('dlMsg').textContent = `Record ho rahi hai: ${fmt(t)} / ${fmt(total())}`;
+      if (!more) r.stop();
+    };
+    await ended; URL.revokeObjectURL(wurl); if (exporting !== me) return;
+    const mt = (r.mimeType || type || 'video/webm').split(';')[0], ext = mt.includes('mp4') ? 'mp4' : 'webm', b = new Blob(chunks, { type: mt });
+    if (dlUrl) URL.revokeObjectURL(dlUrl);
+    dlUrl = URL.createObjectURL(b);
+    const a = $('dlLink'); a.href = dlUrl; a.download = 'PromptToVideo.' + ext; a.hidden = false;
+    $('dlMsg').textContent = `Video tayyar hai (${ext.toUpperCase()}, ${(b.size / 1048576).toFixed(1)} MB). Agar khud save na ho to button dabao.`; $('dlCancel').textContent = 'Band karo';
+    exporting = false; pause(); a.click();
+  } catch (e) {
+    if (exporting === me) { exporting = false; pause(); $('dlMsg').textContent = 'Video nahi ban saki: ' + e.message + '. Dobara try karo.'; $('dlStart').hidden = false; }
+  } finally { if (worker) worker.terminate(); if (stream) stream.getVideoTracks().forEach(x => x.stop()); }
+};
+function endExport() { exporting = false; pause(); if (rec && rec.state !== 'inactive') rec.stop(); rec = null; if ($('dlDlg').open) $('dlDlg').close(); }
+$('dlCancel').onclick = endExport;
+$('dlDlg').oncancel = async e => { if (!exporting) return; e.preventDefault(); if (await ask('Recording rokni hai?') && exporting) endExport(); };
+$('dlDlg').onclose = () => { if (exporting) endExport(); };
+addEventListener('beforeunload', e => { if (exporting || job) e.preventDefault(); });
+
+/* ---------- START ---------- */
+restore().then(v => {
+  if (!v || !v.scenes || !v.scenes.length || S.scenes.length) return;
+  musicFile = v.musicFile || null; delete v.musicFile; if (!v.snd && v.music === 'none') v.music = 'calm'; Object.assign(S, v, { snd: 1 }); if (S.music === 'file' && !musicFile) S.music = 'none';
+  $('subs').checked = S.subs; S.scenes.forEach(loadImg); $('resumeBtn').hidden = false;
+});
+</script>
+</body>
+</html>
